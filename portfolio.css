@@ -217,3 +217,31 @@
 .resume-entry h3{font-size:clamp(15px,1.3vw,18px);font-weight:500;color:var(--ink,#f1f1eb);margin:0}
 .resume-entry .resume-date{font-size:12px;color:var(--muted);margin:0}
 .resume-entry .resume-description{margin:4px 0 0;color:#d3d4cc;white-space:pre-wrap}
+
+/* Cover-first project pages: the hero meets the toolbar at the same gutter.
+   The order rule also supports already-open local previews with old markup. */
+.project-page main{display:flex;flex-direction:column}
+.project-page main > .artwork-hero{order:-1;flex:none;margin:0}
+.project-page main > .artwork-hero:hover{transform:none;box-shadow:none}
+.project-page main > .case-head{padding-top:clamp(24px,3vw,42px)}
+
+/* Progressive gallery: actual card sizes stay reserved while images arrive. */
+.gallery-art img[data-src]:not([src]){visibility:hidden}
+.gallery-tile.is-art-loading .gallery-art{background:#30322e}
+.gallery-tile.is-art-loading .gallery-art img[data-src]{visibility:hidden}
+.gallery-tile.is-art-loading .gallery-art::before,
+.gallery-skeleton i{
+ content:"";position:absolute;inset:0;
+ background:linear-gradient(105deg,#2a2c28 10%,#383a35 48%,#2a2c28 85%);
+ background-size:220% 100%;animation:gallery-shimmer 1.8s ease-in-out infinite;
+}
+@keyframes gallery-shimmer{from{background-position:110% 0}to{background-position:-110% 0}}
+.gallery-pager{margin-top:12px}
+.gallery-pager[hidden]{display:none!important}
+.gallery-load-more{position:relative;display:block;width:100%;padding:0;min-height:clamp(100px,13vw,180px);border:0;background:none;color:var(--muted);cursor:pointer}
+.gallery-skeleton{position:absolute;inset:0;display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;mask-image:linear-gradient(to bottom,#000 0%,transparent 100%);pointer-events:none}
+.gallery-skeleton i{position:relative;display:block}
+.gallery-load-label{position:relative;display:block;text-align:center;font-size:12px}
+.gallery-load-more:hover .gallery-load-label{color:var(--ink)}
+@media(max-width:650px){.gallery-skeleton{grid-template-columns:1fr 1fr;gap:8px}.gallery-skeleton i:last-child{display:none}}
+@media(prefers-reduced-motion:reduce){.gallery-skeleton i,.gallery-tile.is-art-loading .gallery-art::before{animation:none}}

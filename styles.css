@@ -19,7 +19,7 @@
   background:var(--paper);
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;min-height:100%;background:var(--paper)}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-height) + 8px);min-height:100%;background:var(--paper)}
 body{margin:0;color:var(--ink);background:var(--paper)}
 a{color:inherit;text-decoration:none}
 img{display:block;max-width:100%}
@@ -31,7 +31,10 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-off
   padding-inline:var(--pad);margin-inline:auto;display:flex;flex-direction:column;
 }
 .wrap>main{flex:1 0 auto;min-width:0}
-.nav{height:var(--nav-height);flex:none;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+/* Keep the same navigation geometry while scrolling or switching documents. */
+.nav{position:sticky;top:0;z-index:15;height:var(--nav-height);flex:none;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--paper)}
+.nav::before{content:"";position:absolute;inset:0 calc(-1 * var(--pad)) 1px;z-index:-1;background:var(--paper);pointer-events:none}
+
 .brand{font-weight:400;line-height:1.1;letter-spacing:-.025em;font-size:23px}
 .navlinks{display:flex;gap:24px;font-size:13px;align-items:center}
 .navlinks a{padding:8px 0;color:var(--muted)}
@@ -77,4 +80,108 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-off
  -webkit-user-drag:none;
  -webkit-user-select:none;
  user-select:none;
+}
+
+
+
+/* Editorial motion: one continuous bottom-to-top curtain, without branding overlay. */
+:root{--curtain-out:380ms;--curtain-in:460ms;--shared-duration:450ms}
+.page-transition{
+ position:fixed;inset:0;z-index:1000;display:grid;place-items:center;
+ background:var(--paper);color:var(--ink);pointer-events:none;
+ transform:translate3d(0,-101%,0);visibility:hidden;
+}
+.transition-wordmark{display:none} /* Also hide older cached markup. */
+@media(prefers-reduced-motion:no-preference){
+ .page-transition{animation:page-arrive var(--curtain-in) cubic-bezier(.38,0,.24,1) both;will-change:transform}
+ .page-leaving .page-transition{pointer-events:auto;animation:page-cover var(--curtain-out) cubic-bezier(.38,0,.24,1) both;will-change:transform}
+ .page-returned .page-transition,.shared-motion .page-transition,
+ .project-arrival:not(.page-leaving) .page-transition{animation:none;visibility:hidden}
+ /* Project pages arrive directly, with a gentler text-only entrance. */
+ .project-page .case-head > *,.project-page .meta > *{
+  animation:project-text-arrive 680ms cubic-bezier(.22,.61,.36,1) both;
+ }
+ .project-page .case-head .desc{animation-delay:70ms}
+ .project-page .meta > *{animation-delay:110ms}
+ .shared-motion .project-page .case-head > *,.shared-motion .project-page .meta > *,
+ .shared-motion .project-page .artwork-hero,.shared-arrival .project-page .case-head > *,
+ .shared-arrival .project-page .meta > *,.shared-arrival .project-page .artwork-hero{animation:none}
+ @keyframes project-text-arrive{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+ @keyframes page-arrive{
+  from{transform:translate3d(0,0,0);visibility:visible}
+  99%{visibility:visible}
+  to{transform:translate3d(0,-101%,0);visibility:hidden}
+ }
+ @keyframes page-cover{
+  from{transform:translate3d(0,101%,0);visibility:visible}
+  to{transform:translate3d(0,0,0);visibility:visible}
+ }
+
+}
+@media(max-width:650px){:root{--curtain-out:300ms;--curtain-in:340ms}}
+/* Native snapshots keep artwork continuous across separate HTML documents. */
+@media(prefers-reduced-motion:no-preference){
+ @view-transition{navigation:auto}
+ .shared-motion::view-transition-group(portfolio-artwork){
+  animation-duration:var(--shared-duration);
+  animation-timing-function:cubic-bezier(.22,.75,.25,1);
+  z-index:2;
+ }
+ /* Keep the artwork completely opaque throughout the native frame morph.
+    Rendering the same source into the animated image pair also avoids
+    stretching letterboxed snapshots as their aspect ratio changes. */
+ .shared-motion::view-transition-image-pair(portfolio-artwork){
+  overflow:hidden;
+  background-color:var(--shared-art-bg,var(--paper));
+ }
+ .shared-motion::view-transition-old(portfolio-artwork){
+  animation:none!important;
+  opacity:0;
+ }
+ .shared-motion::view-transition-new(portfolio-artwork){
+  animation:none!important;
+  opacity:1;
+  mix-blend-mode:normal;
+  width:100%;height:100%;
+  object-fit:contain;
+ }
+ .shared-solid-art::view-transition-image-pair(portfolio-artwork){
+  background-image:var(--shared-art-image);
+  background-position:center;
+  background-repeat:no-repeat;
+  background-size:var(--shared-art-fit,contain);
+ }
+ .shared-solid-art::view-transition-new(portfolio-artwork){opacity:0}
+
+ /* Snapshot the toolbar separately from the fading page and moving artwork.
+    The destination toolbar is already in its final position at full opacity. */
+ .shared-motion::view-transition-group(portfolio-nav){animation:none!important;z-index:5}
+ .shared-motion::view-transition-image-pair(portfolio-nav){animation:none!important}
+ .shared-motion::view-transition-old(portfolio-nav){animation:none!important;opacity:0}
+ .shared-motion::view-transition-new(portfolio-nav){animation:none!important;opacity:1;mix-blend-mode:normal;width:100%;height:100%}
+
+ .shared-motion::view-transition-group(root){animation-duration:650ms}
+ .shared-motion::view-transition-old(root){animation:shared-root-out 440ms ease-in-out both}
+ .shared-motion::view-transition-new(root){animation:shared-root-in 650ms ease-out both}
+ .shared-motion [data-motion-project] .gallery-arrow{opacity:0}
+ .shared-motion [data-motion-project] img{transform:none!important;transition:none!important}
+ @keyframes shared-root-out{to{opacity:0}}
+ @keyframes shared-root-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+}
+@media(prefers-reduced-motion:reduce){
+ .page-transition{display:none!important;animation:none!important}
+ ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+}
+
+/* Mobile project motion: keep the floating toolbar stationary, and provide an
+   opaque moving frame when cross-document native snapshots are unavailable. */
+.mobile-art-morph{position:fixed;z-index:12;pointer-events:none;overflow:hidden;background-repeat:no-repeat;background-position:center}
+.fallback-art-hidden{visibility:hidden!important}
+@media(prefers-reduced-motion:no-preference) and (max-width:650px){
+ :root{--shared-duration:420ms}
+ .project-arrival:not(.shared-motion):not(.shared-arrival):not(.fallback-motion):not(.fallback-arrival) .project-page .artwork-hero{
+  animation:mobile-hero-reveal 420ms cubic-bezier(.22,.75,.25,1) both
+ }
+ .fallback-motion .project-page .artwork-hero{animation:none!important}
+ @keyframes mobile-hero-reveal{from{clip-path:inset(0 0 14% 0)}to{clip-path:inset(0)}}
 }
