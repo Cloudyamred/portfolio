@@ -1,12 +1,20 @@
 // Native cross-document motion is opt-in per matching artwork. Register before
 // the document's first rendering opportunity; ordinary DOM work waits for ready.
 const motionRoot=document.documentElement;
+// app.js lives at the site root on both /portfolio/ and a custom domain.
+const siteRoot=document.currentScript?.src?new URL('.',document.currentScript.src).pathname:null;
 const normalPath=pathname=>pathname.replace(/\/index\.html$/,'/');
-// Artwork navigation stays curtain-free; About always uses the curtain.
-const projectPath=pathname=>/\/(?!index\.html$|about\.html$)[a-z0-9-]+\.html$/i.test(pathname);
-const sameDirectory=(a,b)=>a.origin===b.origin&&
- normalPath(a.pathname).replace(/[^/]+$/,'')===normalPath(b.pathname).replace(/[^/]+$/,'');
-const aboutPath=pathname=>/\/about\.html$/i.test(pathname);
+if(siteRoot&&location.pathname.endsWith('/index.html')){
+ history.replaceState(history.state,'',normalPath(location.pathname)+location.search+location.hash);
+}
+const aboutPath=pathname=>/\/about(?:\.html|\/)$/.test(normalPath(pathname));
+const projectPath=pathname=>{
+ const path=normalPath(pathname);
+ if(aboutPath(path))return false;
+ return siteRoot?path.startsWith(siteRoot)&&/^[a-z0-9-]+(?:\/|\.html)$/.test(path.slice(siteRoot.length)):/\/[a-z0-9-]+\.html$/i.test(path);
+};
+const directory=path=>projectPath(path)||aboutPath(path)?normalPath(path).replace(/[^/]+\/?$/,''):normalPath(path);
+const sameDirectory=(a,b)=>a.origin===b.origin&&directory(a.pathname)===directory(b.pathname);
 const projectNavigation=(a,b)=>sameDirectory(a,b)&&!aboutPath(a.pathname)&&!aboutPath(b.pathname)&&(projectPath(a.pathname)||projectPath(b.pathname));
 const arrivalKey='portfolio-project-arrival';
 function setProjectArrival(destination){
@@ -41,7 +49,7 @@ function sharedArtwork(other){
   return [...document.querySelectorAll('.gallery-art[data-motion-project]')].find(el=>
    !el.closest('.gallery-tile').hidden&&normalPath(new URL(el.closest('a').href).pathname)===there)||null;
  }
- if(document.body?.classList.contains('project-page')&&there===here.replace(/[^/]+$/,''))
+ if(document.body?.classList.contains('project-page')&&there===directory(here))
   return document.querySelector('.artwork-hero[data-motion-project]');
  return null;
 }
