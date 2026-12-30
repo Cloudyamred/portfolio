@@ -361,19 +361,20 @@
 .gallery-tile.is-art-loading .gallery-label,.gallery-tile:has(.gallery-art img[data-src]:not([src])) .gallery-label,
 .shared-motion .gallery-label,.page-leaving .gallery-label,.gallery-tile:has(.fallback-art-hidden) .gallery-label{opacity:0!important;transition:none}
 
-/* One still and one hover loop share a frame on both pages. */
+/* One still and one video loop share a frame on both pages. */
 .key-art:is(.gallery-art,.artwork-hero){background:#000;isolation:isolate}
-.key-art:is(.gallery-art,.artwork-hero)>img{
+.key-art:is(.gallery-art,.artwork-hero)>:is(img,video.key-frame){
  position:absolute;inset:0;margin:auto;width:72%;height:68%;object-fit:contain;
  transform:none;transition:none;box-shadow:none
 }
-.key-art.artwork-hero>img{width:76%;height:76%}
+.key-art.artwork-hero>:is(img,video.key-frame){width:76%;height:76%}
+.key-art:not(.show-frame) .key-frame{opacity:0}
 .key-art .key-frame{pointer-events:none;background:#000;z-index:1}
 .key-art.show-frame>img:not(.key-frame){opacity:0}
-.key-art[data-motion-project="ready-dkvokal"]>img{height:49%}
-.key-art[data-motion-project="ascend-lms-automation"]>img,
-.key-art[data-motion-project="deflamat"]>img{width:82%}
-.key-art.artwork-hero:is([data-motion-project="satu-insights"],[data-motion-project="sungai-lestari"])>img{width:58%}
+.key-art[data-motion-project="ready-dkvokal"]>:is(img,video.key-frame){height:49%}
+.key-art[data-motion-project="ascend-lms-automation"]>:is(img,video.key-frame),
+.key-art[data-motion-project="deflamat"]>:is(img,video.key-frame){width:82%}
+.key-art.artwork-hero:is([data-motion-project="satu-insights"],[data-motion-project="sungai-lestari"])>:is(img,video.key-frame){width:58%}
 @media(min-width:651px){
  .work-mosaic.visual-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start}
  .visual-grid .gallery-tile .gallery-art{min-height:0;aspect-ratio:4/3}
@@ -409,7 +410,7 @@ html.lenis.lenis-stopped{overflow:clip}
 }
 @media(max-width:650px){.scroll-veil{height:min(64px,12vh)}}
 @media(prefers-reduced-motion:no-preference){
- html:not(.shared-motion):not(.fallback-motion) .artwork-hero.key-art>img{translate:0 var(--art-shift,0px)}
+ html:not(.shared-motion):not(.fallback-motion) .artwork-hero.key-art>:is(img,video.key-frame){translate:0 var(--art-shift,0px)}
  .gallery img.art-pending,.gallery-tile.is-art-loading .gallery-art::before,.gallery-skeleton i{
   background:linear-gradient(108deg,#262725 24%,#343532 47%,#262725 70%);
   background-size:235% 100%;animation:gallery-shimmer 2.1s ease-in-out infinite
