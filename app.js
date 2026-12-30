@@ -46,14 +46,71 @@ function sharedArtwork(other){
  return null;
 }
 const memoryKey='portfolio-artwork-return';
+const returnKey='portfolio-gallery-return';
+const historyKey='portfolioGallery';
+let galleryController=null;
 function rememberedArtwork(){
  try{return JSON.parse(window.sessionStorage.getItem(memoryKey)||'null')}catch{return null}
 }
+function sameEntry(a,b){
+ try{const x=new URL(a),y=new URL(b);return x.origin===y.origin&&normalPath(x.pathname)===normalPath(y.pathname)&&x.search===y.search&&x.hash===y.hash}catch{return false}
+}
+function sameProject(a,b){
+ try{const x=new URL(a),y=new URL(b);return x.origin===y.origin&&normalPath(x.pathname)===normalPath(y.pathname)}catch{return false}
+}
+function historySnapshot(){
+ try{return window.history?.state?.[historyKey]||null}catch{return null}
+}
+function persistGallery(snapshot){
+ try{
+  const history=window.history;
+  if(history){history.replaceState({...history.state,[historyKey]:snapshot},'');history.scrollRestoration=snapshot?'manual':'auto'}
+ }catch{}
+}
 function rememberArtwork(el,destination){
- try{window.sessionStorage.setItem(memoryKey,JSON.stringify({
+ const rect=el?.getBoundingClientRect?.();
+ const snapshot={
   project:destination.href,home:location.href,top:window.scrollY,
-  image:el.querySelector?.('img')?.currentSrc||el.querySelector?.('img')?.src||''
- }))}catch{}
+  width:window.innerWidth,anchorTop:rect?.top,
+  image:el?.querySelector?.('img')?.currentSrc||el?.querySelector?.('img')?.src||'',
+  count:galleryController?.count()||0,category:galleryController?.category()||'all'
+ };
+ persistGallery(snapshot);
+ try{window.sessionStorage.setItem(memoryKey,JSON.stringify(snapshot))}catch{}
+ return snapshot;
+}
+// History state belongs to the originating entry (including its filter hash).
+// A one-shot session ticket covers an explicit Selected Work link creating a
+// new entry. A normal homepage visit must not consume an old scroll position.
+function returnSnapshot({persisted=false,from}={}){
+ try{
+  const source=from||window.navigation?.activation?.from?.url;
+  const activation=window.navigation?.activation?.navigationType;
+  const traversal=persisted||activation==='traverse'||window.performance?.getEntriesByType?.('navigation')?.[0]?.type==='back_forward';
+  const ticket=JSON.parse(window.sessionStorage?.getItem(returnKey)||'null');
+  if(ticket&&sameEntry(ticket.home,location.href)){
+   window.sessionStorage.removeItem(returnKey);
+   if(!source||sameProject(source,ticket.project))return ticket;
+  }
+  const saved=historySnapshot();
+  if(traversal&&saved&&sameEntry(saved.home,location.href)&&(!source||sameProject(source,saved.project)))return saved;
+  const memory=rememberedArtwork();
+  if(source&&memory&&sameEntry(memory.home,location.href)&&sameProject(source,memory.project))return memory;
+ }catch{}
+ return null;
+}
+function restoreGallery(snapshot){
+ if(!snapshot||!galleryController||!sameEntry(snapshot.home,location.href))return false;
+ const tile=galleryController.restore(snapshot);
+ if(!tile)return false;
+ persistGallery(snapshot);
+ // Preserve the precise scroll position on the same layout. On orientation or
+ // breakpoint changes anchor to the original card using its old screen offset.
+ const resized=Number.isFinite(snapshot.width)&&Math.abs(snapshot.width-window.innerWidth)>40;
+ const rect=tile.getBoundingClientRect();
+ const top=resized&&rect?window.scrollY+rect.top-Math.max(64,Math.min(snapshot.anchorTop||0,window.innerHeight-80)):snapshot.top;
+ if(Number.isFinite(top))window.scrollTo?.({top:Math.max(0,top),behavior:'instant'});
+ return true;
 }
 function inViewport(el){
  const rect=el.getBoundingClientRect();
@@ -100,14 +157,10 @@ window.addEventListener('pageswap',event=>{
 });
 window.addEventListener('pagereveal',event=>{
  const vt=event.viewTransition;if(!vt)return;
- const el=nativeMotion()?sharedArtwork(window.navigation.activation?.from?.url):null;
+ const from=window.navigation?.activation?.from?.url;
+ if(document.body?.classList.contains('gallery-home'))restoreGallery(returnSnapshot({from}));
+ const el=nativeMotion()?sharedArtwork(from):null;
  if(!el){vt.skipTransition();return}
- if(document.body.classList.contains('gallery-home')&&!inViewport(el)){
-  // Restore the selected artwork into view, not just the top of a long grid.
-  const memory=rememberedArtwork();
-  if(memory&&memory.home===location.href)window.scrollTo({top:memory.top,behavior:'instant'});
-  if(!inViewport(el))el.scrollIntoView({block:'center',behavior:'instant'});
- }
  if(!inViewport(el)){vt.skipTransition();return}
  markShared(el);
  motionRoot.classList.add('shared-arrival');
@@ -133,14 +186,9 @@ function playFallbackFrame(){
   frame=JSON.parse(window.sessionStorage.getItem(frameKey)||'null');
   window.sessionStorage.removeItem(frameKey);
  }catch{return}
- if(!frame||motionReduced()||nativeMotion()||frame.destination!==location.href||Math.abs(frame.viewport-window.innerWidth)>40)return;
+ if(!frame||motionReduced()||nativeMotion()||!sameEntry(frame.destination,location.href)||Math.abs(frame.viewport-window.innerWidth)>40)return;
  const el=sharedArtwork(frame.from);
  if(!el||!document.body?.appendChild)return;
- if(document.body.classList.contains('gallery-home')&&!inViewport(el)){
-  const memory=rememberedArtwork();
-  if(memory?.home===location.href)window.scrollTo({top:memory.top,behavior:'instant'});
-  if(!inViewport(el))el.scrollIntoView({block:'center',behavior:'instant'});
- }
  if(!inViewport(el))return;
  const rect=el.getBoundingClientRect();
  if(!rect.width||!rect.height||!window.Element?.prototype.animate)return;
@@ -182,7 +230,7 @@ function staggerReveal(elements,initialDelay=0){
 function galleryBatchEnds(items,columns){
  const ends=[];let row=1,used=0;
  for(let i=0;i<items.length;i++){
-  const span=items[i].classList?.contains('feature')?2:1;
+  const span=columns>1&&items[i].classList?.contains('feature')?2:1;
   if(used+span>columns){
    if(row===3){ends.push(i);row=1}else row++;
    used=0;
@@ -192,7 +240,109 @@ function galleryBatchEnds(items,columns){
  if(items.length)ends.push(items.length);
  return ends;
 }
+function lightboxGroup(img){
+ const group=img.closest('.gallery,.character-grid,.artwork-hero');
+ return group?[...group.querySelectorAll('img')]:[img];
+}
+function lightboxSwipe(start,end){
+ if(!start||start.id!==end.pointerId)return 0;
+ const dx=end.clientX-start.x,dy=end.clientY-start.y;
+ return Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.35?(dx<0?1:-1):0;
+}
+function initLightbox(lightbox){
+ if(!lightbox)return;
+ // Build controls at runtime so already-open local previews receive the same viewer.
+ lightbox.innerHTML='<header class="lightbox-bar"><span class="lightbox-caption"></span><button type="button" class="lightbox-close" aria-label="Close preview">×</button></header><div class="lightbox-stage"><button type="button" class="lightbox-prev" aria-label="Previous artwork">‹</button><img alt="" data-protected-artwork draggable="false"><button type="button" class="lightbox-next" aria-label="Next artwork">›</button></div><div class="lightbox-footer"><span class="lightbox-counter" role="status" aria-live="polite"></span></div>';
+ const picture=lightbox.querySelector('img'),stage=lightbox.querySelector('.lightbox-stage');
+ const close=lightbox.querySelector('.lightbox-close'),prev=lightbox.querySelector('.lightbox-prev'),next=lightbox.querySelector('.lightbox-next');
+ const caption=lightbox.querySelector('.lightbox-caption'),counter=lightbox.querySelector('.lightbox-counter');
+ const wrap=document.querySelector('.wrap');
+ let origin,items=[],index=0,oldOverflow='',oldInert=false,start=null,suppressClick=false;
+ function update(){
+  const img=items[index];
+  if(!img)return;
+  picture.src=img.currentSrc||img.src;
+  picture.alt=img.alt;
+  caption.textContent=img.closest('figure')?.querySelector('figcaption')?.textContent||img.alt||'';
+  counter.textContent=items.length>1?(index+1)+' / '+items.length:'';
+  prev.hidden=next.hidden=items.length<=1;
+  prev.disabled=index===0;next.disabled=index===items.length-1;
+  if(document.activeElement?.disabled)(document.activeElement===prev?next:prev).focus({preventScroll:true});
+ }
+ function move(step){const target=index+step;if(target>=0&&target<items.length){index=target;update()}}
+ function open(img){
+  origin=img;items=lightboxGroup(img);index=Math.max(0,items.indexOf(img));
+  oldOverflow=document.body.style.overflow;oldInert=wrap?.inert||false;
+  if(wrap)wrap.inert=true;
+  document.body.style.overflow='hidden';lightbox.hidden=false;update();close.focus({preventScroll:true});
+ }
+ function dismiss(){
+  if(lightbox.hidden)return;
+  lightbox.hidden=true;document.body.style.overflow=oldOverflow;
+  if(wrap)wrap.inert=oldInert;
+  picture.removeAttribute('src');items=[];start=null;suppressClick=false;
+  origin?.focus({preventScroll:true});origin=null;
+ }
+ document.querySelectorAll('.gallery img,.character-grid img,.artwork-hero img').forEach(img=>{
+  img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-label','Enlarge '+img.alt);
+  img.addEventListener('click',()=>open(img));
+  img.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(img)}});
+ });
+ close.addEventListener('click',dismiss);prev.addEventListener('click',()=>move(-1));next.addEventListener('click',()=>move(1));
+ lightbox.addEventListener('click',e=>{
+  if(suppressClick){suppressClick=false;return}
+  if(e.target===lightbox||e.target===stage)dismiss();
+ });
+ stage.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.pointerType==='mouse'||e.target.closest('button')){start=null;return}
+  suppressClick=false;start={id:e.pointerId,x:e.clientX,y:e.clientY};
+  try{e.target.setPointerCapture(e.pointerId)}catch{}
+ });
+ stage.addEventListener('pointerup',e=>{
+  const direction=lightboxSwipe(start,e);start=null;
+  if(direction){suppressClick=true;move(direction);window.setTimeout(()=>{suppressClick=false},350)}
+ });
+ stage.addEventListener('pointercancel',()=>{start=null});
+ stage.addEventListener('lostpointercapture',()=>{start=null});
+ document.addEventListener('keydown',e=>{
+  if(lightbox.hidden)return;
+  if(e.key==='Escape'){e.preventDefault();dismiss()}
+  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();move(e.key==='ArrowLeft'?-1:1)}
+  else if(e.key==='Tab'){
+   const controls=[close,prev,next].filter(el=>!el.hidden&&!el.disabled);
+   const i=controls.indexOf(document.activeElement),target=e.shiftKey?(i<=0?controls.at(-1):controls[i-1]):controls[(i+1)%controls.length];
+   e.preventDefault();target?.focus({preventScroll:true});
+  }
+ });
+ // A BFCache restore must not leave a locked page behind.
+ window.addEventListener('pagehide',dismiss);
+}
 function initPortfolio(){
+ const launch=document.querySelector('[data-lab]');
+ if(launch){
+  const stage=document.getElementById('lab-stage'),expand=document.querySelector('[data-expand]');
+  function closeDemo(){
+   stage.replaceChildren();
+   stage.hidden=expand.hidden=true;
+   launch.textContent='Launch demo';
+   launch.setAttribute('aria-expanded','false');
+  }
+  launch.addEventListener('click',()=>{
+   if(!stage.hidden)return closeDemo();
+   const frame=document.createElement('iframe');
+   frame.title=document.querySelector('h1').textContent+' interactive preview';
+   frame.setAttribute('sandbox','allow-scripts');
+   frame.src=launch.dataset.lab;
+   stage.hidden=false;
+   stage.replaceChildren(frame);
+   expand.hidden=!document.fullscreenEnabled;
+   launch.textContent='Close demo';
+   launch.setAttribute('aria-expanded','true');
+   stage.scrollIntoView({block:'nearest'});
+  });
+  expand.addEventListener('click',()=>stage.requestFullscreen().catch(()=>{expand.hidden=true}));
+  window.addEventListener('pagehide',closeDemo);
+ }
 // Discourage casual saving of public artwork. Do not block ordinary browser controls,
 // keyboard navigation, touch scrolling, or the image lightbox.
 function discourageArtworkSaving(event){
@@ -202,17 +352,7 @@ document.addEventListener('contextmenu',discourageArtworkSaving);
 document.addEventListener('dragstart',discourageArtworkSaving);
 document.addEventListener('copy',discourageArtworkSaving);
 
-const lightbox=document.querySelector('.lightbox');
-if(lightbox){
- const picture=lightbox.querySelector('img');
- const close=lightbox.querySelector('button');
- let previous;
- function open(img){previous=img;picture.src=img.currentSrc||img.src;picture.alt=img.alt;lightbox.hidden=false;document.body.style.overflow='hidden';close.focus();}
- function dismiss(){lightbox.hidden=true;document.body.style.overflow='';picture.removeAttribute('src');previous?.focus();}
- document.querySelectorAll('.gallery img,.character-grid img,.artwork-hero img').forEach(img=>{img.tabIndex=0; img.setAttribute('role','button');img.setAttribute('aria-label','Enlarge '+img.alt);img.addEventListener('click',()=>open(img));img.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(img)}})});
- lightbox.addEventListener('click',dismiss);
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!lightbox.hidden)dismiss()});
-}
+initLightbox(document.querySelector('.lightbox'));
 
 // Shared Work dropdown: hover on desktop, click/tap and keyboard everywhere.
 const workNav=document.querySelector('.work-nav');
@@ -280,7 +420,7 @@ if(work){
  loadMoreButton?.addEventListener('click',loadNext);
  function resizeBatches(){
   if(!pager)return;
-  batchEnds=galleryBatchEnds(matching,mobile?.matches?2:4);
+  batchEnds=galleryBatchEnds(matching,mobile?.matches?1:4);
   visibleCount=batchEnds.find(end=>end>=visibleCount)||matching.length;
   renderBatch();
  }
@@ -288,24 +428,13 @@ if(work){
  function applyFilter(animate=false){
   const match=location.hash.match(/^#work-(.+)$/);
   const category=match&&allowed.has(match[1])?match[1]:'all';
-  matching=tiles.filter(el=>category==='all'||el.dataset.projectCategories.split(' ').includes(category));
+  matching=tiles.filter(el=>category==='all'?el.dataset.featured!=='false':el.dataset.projectCategories.split(' ').includes(category));
   const count=matching.length;
   const changed=previousCategory!==category;
   if(changed){
-   batchEnds=galleryBatchEnds(matching,mobile?.matches?2:4);
+   batchEnds=galleryBatchEnds(matching,mobile?.matches?1:4);
    visibleCount=pager?(batchEnds[0]||0):count;
-   // Returning to a project opened from a later batch must restore that
-   // batch before the shared-element snapshot and scroll restoration.
-   if(previousCategory===undefined&&pager){
-    try{
-     const memory=rememberedArtwork();
-     const from=window.navigation?.activation?.from?.url||document.referrer;
-     if(memory&&memory.home===location.href&&from&&new URL(from).pathname===new URL(memory.project).pathname){
-      const index=matching.findIndex(tile=>new URL(tile.href).pathname===new URL(memory.project).pathname);
-      if(index>=visibleCount)visibleCount=batchEnds.find(end=>end>index)||count;
-     }
-    }catch{}
-   }
+
   }
   mosaic.classList.toggle('compact-gallery',count<=3);
   mosaic.classList.toggle('expanded-gallery',count>3);
@@ -330,7 +459,31 @@ if(work){
  });
  window.addEventListener('hashchange',applyFilter);
  window.addEventListener('popstate',applyFilter);
+ galleryController={
+  count:()=>visibleCount,category:()=>previousCategory,
+  restore(snapshot){
+   if(previousCategory!==snapshot.category&&snapshot.category)applyFilter();
+   const index=matching.findIndex(tile=>sameProject(tile.href,snapshot.project));
+   if(index<0)return null;
+   const desired=Math.max(index+1,Number(snapshot.count)||0,visibleCount);
+   visibleCount=pager?(batchEnds.find(end=>end>=desired)||matching.length):matching.length;
+   renderBatch();
+   return matching[index];
+  }
+ };
  applyFilter();
+ const snapshot=returnSnapshot();
+ if(snapshot){
+  restoreGallery(snapshot);
+  // Complete anchor/layout positioning before first draw. Do not repeat on
+  // ordinary pageshow, which can arrive after a visitor has started scrolling.
+  window.requestAnimationFrame?.(()=>restoreGallery(snapshot));
+ }
+ window.addEventListener('pageshow',event=>{
+  if(!event?.persisted)return;
+  const saved=returnSnapshot({persisted:true});
+  if(saved){restoreGallery(saved);window.requestAnimationFrame?.(()=>{restoreGallery(saved);playFallbackFrame()})}
+ });
 }
 
 
@@ -382,7 +535,7 @@ if(transitionCover){
  });
  const normalizePage=pathname=>pathname.replace(/\/index\.html$/,'/');
  document.addEventListener('click',event=>{
-  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||reducedMotion.matches)return;
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
   const link=event.target?.closest?.('a[href]');
   if(!link||link.hasAttribute('download')||(link.target&&link.target!=='_self'))return;
   let destination,current;
@@ -394,12 +547,24 @@ if(transitionCover){
   // matching artwork where supported; every other browser simply navigates.
   if(projectNavigation(current,destination)){
    if(leaving){event.preventDefault();return}
-   setProjectArrival(destination);
    const artwork=sharedArtwork(destination.href);
-   if(artwork&&document.body?.classList.contains('gallery-home'))rememberArtwork(artwork,destination);
-   if(!nativeMotion())rememberFrame(artwork,destination);
+   if(document.body?.classList.contains('gallery-home')){
+    const tile=link.closest?.('.gallery-tile');
+    if(tile)rememberArtwork(artwork||tile.querySelector('.gallery-art')||tile,destination);
+   }else if(document.body?.classList.contains('project-page')&&link.classList?.contains('back')){
+    const saved=rememberedArtwork();
+    if(saved&&sameProject(saved.project,current.href)&&sameEntry(saved.home,destination.href)){
+     try{window.sessionStorage.setItem(returnKey,JSON.stringify(saved))}catch{}
+    }
+   }
+   if(!reducedMotion.matches){
+    setProjectArrival(destination);
+    if(!nativeMotion())rememberFrame(artwork,destination);
+   }
    return;
   }
+  if(document.body?.classList.contains('gallery-home'))persistGallery(null);
+  if(reducedMotion.matches)return;
   event.preventDefault();
   if(leaving)return;
   leaving=true;
@@ -420,13 +585,22 @@ if(transitionCover){
   root.classList.remove('page-leaving');
   if(event?.persisted)root.classList.add('page-returned');
  });
+ // Non-native browsers cannot expose the destination of system Back in
+ // advance. A return frame is useful only for the originating home entry.
+ window.addEventListener('pagehide',()=>{
+  if(!document.body?.classList.contains('project-page')||nativeMotion()||motionReduced())return;
+  const saved=rememberedArtwork();
+  if(saved&&sameProject(saved.project,location.href)){
+   try{rememberFrame(document.querySelector('.artwork-hero[data-motion-project]'),new URL(saved.home))}catch{}
+  }
+ });
  // Preserve the originating category on the project back link.
  const memory=rememberedArtwork();
  const back=document.querySelector('.project-page .back');
  if(back&&memory){
   try{
    const saved=new URL(memory.home),project=new URL(memory.project),current=new URL(location.href);
-   if(saved.origin===current.origin&&normalPath(project.pathname)===normalPath(current.pathname)&&saved.pathname.replace(/index\.html$/,'')===current.pathname.replace(/[^/]+$/,''))back.href=saved.href;
+   if(sameProject(project.href,current.href)&&sameDirectory(saved,current))back.href=saved.href;
   }catch{}
  }
  window.requestAnimationFrame?.(()=>{
